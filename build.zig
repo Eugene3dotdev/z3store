@@ -20,12 +20,19 @@ pub fn build(b: *std.Build) void {
     const fmt_step = b.step("fmt", "Check formatting");
     fmt_step.dependOn(&fmt.step);
 
+    // link_libc is load-bearing, not cosmetic: src/exec.zig reads the
+    // parent environment from std.c.environ to build the scrubbed
+    // subprocess env, gated on builtin.link_libc. Without it the native
+    // Linux build is libc-free, the scrubbed map comes back empty, and
+    // every spawned git runs without HOME -- `git config --global`
+    // finds nothing, so z3store.root silently falls back to ~/ghq.
     // Public library module: consumers depend on this and import it as
     // `@import("z3store")`.
     const z3store_mod = b.addModule("z3store", .{
         .root_source_file = b.path("src/lib.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
 
     const exe_mod = b.createModule(.{
@@ -33,6 +40,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .strip = strip,
+        .link_libc = true,
     });
     exe_mod.addOptions("build_info", build_info);
 
@@ -55,6 +63,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/exec.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     const unit_tests = b.addTest(.{ .root_module = unit_mod });
     const run_unit = b.addRunArtifact(unit_tests);
@@ -64,6 +73,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = true,
     });
     const integration_tests = b.addTest(.{ .root_module = integration_mod });
     // main.zig is also compiled into this module, so it needs the same
@@ -105,6 +115,12 @@ pub fn build(b: *std.Build) void {
             t.use_llvm = true;
             t.pie = false;
         }
+        // The exe joins them for a different reason: with link_libc the
+        // Debug self-hosted linker rejects glibc crt1.o (.sframe
+        // R_X86_64_PC64), which breaks `zig build test` through the
+        // integration suite's exe dependency. Release modes already
+        // default to LLVM, so this only changes Debug.
+        exe.use_llvm = true;
     }
 
     const test_step = b.step("test", "Run all tests");
