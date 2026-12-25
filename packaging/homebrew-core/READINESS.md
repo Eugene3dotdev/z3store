@@ -20,9 +20,14 @@ aarch64 Linux). Labels: **M** measured, **I** inferred, **G** guess.
 
 1. **Notability.** A self-submission needs 90 forks, 90 watchers or 225
    stars. The repository has 0 stars, 1 fork and 0 watchers. (M)
-2. **Licence.** The formula needs a DFSG-compatible licence. The repository
-   has no `LICENSE` file, and GitHub reports `license: null`. TEO-809 owns
-   the fix. The draft's `license "MIT"` is a placeholder. (M)
+2. **Licence.** The formula needs a DFSG-compatible licence. Since
+   2026-12-25 `main` has an MIT `LICENSE` (commit 718b1d4), and GitHub
+   reports `license: MIT`. No tag has the file yet: v0.3.1, the version
+   the formula builds, was tagged before it. For that reason the draft in
+   the tap's pull request 9 declares no `license` and says so in a
+   comment. It can declare `license "MIT"` once the version it builds
+   contains `LICENSE`. TEO-809. (M for these facts, measured 2026-12-25;
+   I that this stays a blocker until then)
 3. **Zig version.** Core prefers the current `zig` (0.17.1). z3store pins
    Zig 0.16.0, so the draft uses `zig@0.16`, which is deprecated from
    2027-10-01. On 0.17.1 the build fails on a single build-API change; see
@@ -48,7 +53,7 @@ links (<https://docs.brew.sh/Package-Acceptance-Policy>,
 | Working `livecheck` without `skip` | PASS | `brew livecheck --formula`: `z3store: 0.3.1 ==> 0.3.1`. The git-tag regex ignores the `archive/*` and `v2026.07-final-stage` tags (M) |
 | Builds and tests on the current macOS and Linux CI matrix | UNTESTED | `brew install` is blocked for agents. On macOS arm64, `zig build` with the exact `std_zig_args(release_mode: :safe)` flags from Zig 0.16.0 succeeds, and the binary prints `Usage: zt` (M). Linux: not run (see the hand-off commands) |
 | Versioned, checksummed, immutable source | PASS | tag archive `v0.3.1.tar.gz`, sha256 `4e612fb2…93aa`, identical through `brew fetch` (canonical URL) and through the former-owner redirect (M) |
-| Open source under a DFSG-compatible licence | BLOCK | no LICENSE on `main`, `dev`, `v0.3.1` or `release-dist/contract`; GitHub `license: null` (M). TEO-809 |
+| Open source under a DFSG-compatible licence | BLOCK until a tagged version has it | on 2026-12-25: MIT `LICENSE` on `main` since commit 718b1d4, GitHub `license: MIT`; no LICENSE on `v0.3.1`, `v0.3.0`, `dev` or `release-dist/contract` (M). TEO-809 |
 | Builds from source; no binaries, casks or proprietary dependencies | PASS | build dependency `zig@0.16` only (M) |
 | Stable release marked by upstream, archive preferred | PASS with caveat | SemVer tags `v0.2.0`..`v0.3.1`; v0.3.1 has no GitHub Release object; no release is marked prerelease (M) |
 | No downstream-only patches | PASS | the draft has no `patch` block (M) |
@@ -112,7 +117,8 @@ small (G).
   - no `conflicts_with "gitstore"` (gitstore is tap-only);
   - a different `desc`;
   - a stronger `test do`;
-  - a licence placeholder comment.
+  - a licence placeholder comment (on 2026-12-25 the draft declares no
+    `license`; see blocker 2).
 - `std_zig_args` exists in Homebrew 7.0.12:
   `brew ruby -e 'puts Formula.method_defined?(:std_zig_args)'` printed
   `true`. On this host it expands to `--prefix <p> --release=safe
