@@ -203,6 +203,8 @@ const sub_help_sync =
     \\
     \\NOTES:
     \\   Excludes .git/.jj internals + build artifacts; see `zt filter`.
+    \\   rclone sync deletes on the remote whatever is not in the local
+    \\   folder. On Linux, zt sync therefore only runs with --dry-run.
     \\
 ;
 
@@ -900,7 +902,13 @@ pub fn main(init: std.process.Init) !u8 {
         var cfg = try config_mod.load(gpa, io, init.environ_map);
         defer cfg.deinit(gpa);
         try printLegacyConfigHint(io, &cfg);
-        try gitstore.sync(gpa, io, cfg.root, cfg.backing_store_root, remote.?, dry_run);
+        gitstore.sync(gpa, io, cfg.root, cfg.backing_store_root, remote.?, dry_run) catch |err| {
+            // Only Linux has this error, so a switch would not compile elsewhere.
+            if (err != error.RealSyncDisabled) return err;
+            try printErr(io, "error: on Linux, zt sync only runs with --dry-run: a real sync would delete on " ++
+                "the remote whatever is not in the local folder, and --dry-run shows what it would do\n");
+            return 2;
+        };
         return 0;
     }
 

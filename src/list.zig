@@ -754,7 +754,7 @@ test "list: include_worktrees flattens linked worktree paths" {
     const r2 = try ex.exec(gpa, io, &.{ "git", "config", "user.name", "T" }, repo);
     gpa.free(r2.stdout);
     gpa.free(r2.stderr);
-    const r3 = try ex.exec(gpa, io, &.{ "git", "commit", "--no-verify", "--allow-empty", "-m", "m" }, repo);
+    const r3 = try ex.exec(gpa, io, &.{ "git", "commit", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", "m" }, repo);
     gpa.free(r3.stdout);
     gpa.free(r3.stderr);
 
