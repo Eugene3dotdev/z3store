@@ -1,6 +1,7 @@
 /// Comprehensive integration and end-to-end tests for gitstore.
 /// Tests use a temporary directory tree to avoid touching real repos.
 const std = @import("std");
+const builtin = @import("builtin");
 const testing = std.testing;
 const Dir = std.Io.Dir;
 const Io = std.Io;
@@ -934,7 +935,7 @@ test "e2e adopt accepts repo outside ghq root (fallback absolute-path storage)" 
     const rc2 = try ex.exec(gpa, io, &.{ "git", "config", "user.name", "T" }, repo);
     gpa.free(rc2.stdout);
     gpa.free(rc2.stderr);
-    const rc3 = try ex.exec(gpa, io, &.{ "git", "commit", "--no-verify", "--allow-empty", "-m", "init" }, repo);
+    const rc3 = try ex.exec(gpa, io, &.{ "git", "commit", "--no-verify", "--no-gpg-sign", "--allow-empty", "-m", "init" }, repo);
     gpa.free(rc3.stdout);
     gpa.free(rc3.stderr);
 
@@ -3190,6 +3191,96 @@ test "e2e gh-repo resolves synced ghq path without .git" {
     try testing.expectEqual(@as(u8, 0), result.term.exited);
     try testing.expectEqualStrings("EugOT/z3store\n", result.stdout);
     try testing.expectEqualStrings("", result.stderr);
+}
+
+test "e2e root reads z3store.root from .gitconfig in HOME" {
+    const gpa = testing.allocator;
+    const io = testing.io;
+
+    var fixture = try setupControlledEnvFixture(gpa, io, "/tmp/zt_e2e_home_config");
+    defer fixture.deinit();
+    const configured_root = try std.fmt.allocPrint(gpa, "{s}/configured-root", .{fixture.home});
+    defer gpa.free(configured_root);
+    const home_config = try std.fmt.allocPrint(gpa, "{s}/.gitconfig", .{fixture.home});
+    defer gpa.free(home_config);
+    try gitSetFile(gpa, io, home_config, "z3store.root", configured_root);
+
+    // Without this variable zt asks `git config --global`, and git finds the
+    // file only when the child process gets HOME.
+    _ = fixture.env_map.swapRemove("GIT_CONFIG_GLOBAL");
+
+    const result = try std.process.run(gpa, io, .{
+        .argv = &.{ build_options.zt_bin, "root" },
+        .environ_map = &fixture.env_map,
+        .stdout_limit = .limited(64 * 1024),
+        .stderr_limit = .limited(64 * 1024),
+    });
+    defer gpa.free(result.stdout);
+    defer gpa.free(result.stderr);
+
+    try testing.expect(result.term == .exited);
+    try testing.expectEqual(@as(u8, 0), result.term.exited);
+    try testing.expectEqualStrings(configured_root, std.mem.trim(u8, result.stdout, "\r\n"));
+    try testing.expectEqualStrings("", result.stderr);
+}
+
+test "e2e sync on Linux stops before it writes anything, unless it is a dry run" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const gpa = testing.allocator;
+    const io = testing.io;
+
+    var fixture = try setupControlledEnvFixture(gpa, io, "/tmp/zt_e2e_sync");
+    defer fixture.deinit();
+    const remote = try std.fmt.allocPrint(gpa, "{s}/remote", .{fixture.home});
+    defer gpa.free(remote);
+    const store = try std.fmt.allocPrint(gpa, "{s}/.local", .{fixture.home});
+    defer gpa.free(store);
+
+    // A stand-in for rclone that only repeats its arguments.
+    const fake_bin = try std.fmt.allocPrint(gpa, "{s}/bin", .{fixture.home});
+    defer gpa.free(fake_bin);
+    try Dir.cwd().createDirPath(io, fake_bin);
+    const fake_rclone = try std.fmt.allocPrint(gpa, "{s}/rclone", .{fake_bin});
+    defer gpa.free(fake_rclone);
+    try Dir.cwd().writeFile(io, .{
+        .sub_path = fake_rclone,
+        .data = "#!/bin/sh\necho \"stand-in: $*\"\n",
+        .flags = .{ .permissions = .executable_file },
+    });
+    const inherited_path = fixture.env_map.get("PATH") orelse "";
+    const fake_path = try std.fmt.allocPrint(gpa, "{s}:{s}", .{ fake_bin, inherited_path });
+    defer gpa.free(fake_path);
+    try fixture.env_map.put("PATH", fake_path);
+
+    const real = try std.process.run(gpa, io, .{
+        .argv = &.{ build_options.zt_bin, "sync", remote },
+        .environ_map = &fixture.env_map,
+        .stdout_limit = .limited(64 * 1024),
+        .stderr_limit = .limited(64 * 1024),
+    });
+    defer gpa.free(real.stdout);
+    defer gpa.free(real.stderr);
+    try testing.expect(real.term == .exited);
+    try testing.expectEqual(@as(u8, 2), real.term.exited);
+    try testing.expectEqualStrings("", real.stdout);
+    try testing.expect(std.mem.startsWith(u8, real.stderr, "error: on Linux, zt sync only runs with --dry-run"));
+    // The same for a program that calls the library.
+    try testing.expectError(error.RealSyncDisabled, gitstore.sync(gpa, io, fixture.home, store, remote, false));
+    try testing.expectError(error.FileNotFound, Dir.cwd().access(io, store, .{}));
+
+    const dry = try std.process.run(gpa, io, .{
+        .argv = &.{ build_options.zt_bin, "sync", remote, "--dry-run" },
+        .environ_map = &fixture.env_map,
+        .stdout_limit = .limited(64 * 1024),
+        .stderr_limit = .limited(64 * 1024),
+    });
+    defer gpa.free(dry.stdout);
+    defer gpa.free(dry.stderr);
+    try testing.expect(dry.term == .exited);
+    try testing.expectEqual(@as(u8, 0), dry.term.exited);
+    try testing.expect(std.mem.indexOf(u8, dry.stdout, "stand-in: sync ") != null);
+    try testing.expect(std.mem.endsWith(u8, dry.stdout, " --dry-run -v\n"));
+    try testing.expectEqualStrings("", dry.stderr);
 }
 
 test "e2e gh-repo resolves configured z3store root" {

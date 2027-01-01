@@ -1535,6 +1535,12 @@ pub fn sync(
     remote: []const u8,
     dry_run: bool,
 ) !void {
+    // rclone sync deletes on the remote whatever is not in `ghq_root`, and
+    // docs/product/UX.md keeps a real one disabled. Without libc, rclone got no
+    // environment on Linux; now that it does, a real sync stops there before
+    // it writes anything.
+    if (builtin.os.tag == .linux and !dry_run) return error.RealSyncDisabled;
+
     // Ensure gitstore root exists
     try init(io, gitstore_root);
 

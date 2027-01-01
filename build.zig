@@ -20,8 +20,16 @@ pub fn build(b: *std.Build) void {
     const fmt_step = b.step("fmt", "Check formatting");
     fmt_step.dependOn(&fmt.step);
 
+    // On Linux only libc gives src/exec.zig the environment that it hands on.
+    // Without it git, jj and every other program start without HOME and PATH,
+    // `git config --global` finds nothing, and z3store.root in ~/.gitconfig is
+    // ignored without a word. macOS always links libc, and the other targets
+    // build without it.
+    const link_libc: ?bool = if (target.result.os.tag == .linux) true else null;
+
     // Public library module: consumers depend on this and import it as
-    // `@import("z3store")`.
+    // `@import("z3store")`. Whether libc is linked is theirs to choose; see
+    // src/lib.zig.
     const z3store_mod = b.addModule("z3store", .{
         .root_source_file = b.path("src/lib.zig"),
         .target = target,
@@ -33,6 +41,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
         .strip = strip,
+        .link_libc = link_libc,
     });
     exe_mod.addOptions("build_info", build_info);
 
@@ -55,6 +64,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/exec.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = link_libc,
     });
     const unit_tests = b.addTest(.{ .root_module = unit_mod });
     const run_unit = b.addRunArtifact(unit_tests);
@@ -64,6 +74,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,
+        .link_libc = link_libc,
     });
     const integration_tests = b.addTest(.{ .root_module = integration_mod });
     // main.zig is also compiled into this module, so it needs the same
@@ -105,6 +116,9 @@ pub fn build(b: *std.Build) void {
             t.use_llvm = true;
             t.pie = false;
         }
+        // Zig 0.16.0's own linker, the Debug default, rejects the crt1.o of a
+        // newer glibc (relocation R_X86_64_PC64 in .sframe). LLVM links it.
+        exe.use_llvm = true;
     }
 
     const test_step = b.step("test", "Run all tests");
@@ -155,6 +169,7 @@ fn addFuzzTests(b: *std.Build, tests: *std.Build.Step.Compile) *std.Build.Step.C
         .root_source_file = source.root_source_file,
         .target = source.resolved_target,
         .optimize = source.optimize,
+        .link_libc = source.link_libc,
         .error_tracing = false,
     });
     for (source.import_table.keys(), source.import_table.values()) |name, import| {

@@ -8,6 +8,11 @@
 //!   // existing flat surface also re-exported for back-compat:
 //!   _ = z3store.adopt(...);
 //!   _ = z3store.verify(...);
+//!
+//! z3store starts git and other programs. On Linux, a program that uses it for
+//! that links libc (`.link_libc = true` on its own module). Without libc they
+//! run without HOME and PATH, and ~/.gitconfig is ignored. With libc, a Debug
+//! build may need `.use_llvm = true`; see the note on crt1.o in build.zig.
 
 const std = @import("std");
 
